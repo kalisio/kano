@@ -1,13 +1,16 @@
 /* eslint-disable */
 
 module.exports = api => {
+  const isNode = api.caller(caller => caller && caller.target === 'node')
+
   return {
     presets: [
       [
         '@quasar/babel-preset-app',
-        api.caller(caller => caller && caller.target === 'node')
-          ? { targets: { node: 'current' } }
-          : {}
+        {
+          ...(isNode ? { targets: { node: 'current' } } : {}),
+          include: ['proposal-private-methods']
+        }
       ]
     ]
   }
