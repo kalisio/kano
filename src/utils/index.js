@@ -24,6 +24,12 @@ function getEmbedComponent (route) {
   return _.get(route, 'instances.default')
 }
 
+// The router registers the component instance before its async setup has been resolved,
+// its methods (eg from mixins) are only available once it has been mounted
+function isEmbedComponentReady (component) {
+  return Boolean(component && _.get(component, '$.isMounted'))
+}
+
 function getEmbedRoute (route) {
   // The route component information is only available in the matched ones,
   // and is the last one to be matched in hierarchy
@@ -76,7 +82,7 @@ async function waitForEmbedRoute (router, routeName) {
   const startTime = Date.now()
   let route = getEmbedRoute(router.currentRoute.value)
   // Need to wait until route has really changed, component has been initialized, etc.
-  while (!route || (route.name !== routeName) || !getEmbedComponent(route)) {
+  while (!route || (route.name !== routeName) || !isEmbedComponentReady(getEmbedComponent(route))) {
     if ((Date.now() - startTime) > EMBED_ROUTE_TIMEOUT) throw new Error(`Cannot activate route ${routeName}`)
     await new Promise(resolve => setTimeout(resolve, 100))
     route = getEmbedRoute(router.currentRoute.value)
@@ -102,6 +108,9 @@ export async function executeEmbedCommand (routeName, data) {
       // In this case, the component we target is actually the one of the parent route, not the child one
       route = childRoute
     }
+  } else if (!isEmbedComponentReady(getEmbedComponent(route))) {
+    // The target route is the current one but its component might still be initializing, eg on page load
+    route = await waitForEmbedRoute(router, routeName)
   }
   // If no payload this was just a route change
   if (!data) return

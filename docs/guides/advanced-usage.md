@@ -336,7 +336,7 @@ flowchart LR
 
   subgraph api["Kano API · api/commands"]
     direction TB
-    hooks["commands.hooks.js<br/>remote call: authenticate jwt,<br/>then KDK authorise (permissions.mjs)"]
+    hooks["commands.hooks.js<br/>find · get · create: remote apps only<br/>jwt + KDK authorise, logged-in users"]
     validate["validate input<br/>schema + defaults (activity: map)"]
     emit["emit command → users/#lt;id#gt;<br/>channels.js joins it on login,<br/>only that user's clients get it"]
     wait["wait for patch<br/>COMMANDS_TIMEOUT, default 30 s"]
