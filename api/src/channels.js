@@ -1,4 +1,5 @@
 import _ from 'lodash'
+import { getUserChannelName } from '@kalisio/feathers-commands/server'
 
 export default function (app) {
   if (typeof app.channel !== 'function') {
@@ -23,6 +24,9 @@ export default function (app) {
 
       // Add it to the authenticated user channel
       app.channel('authenticated').join(connection)
+      // Add it to the channel of the user so that we can target all its connections, e.g. to send commands
+      const userId = _.get(authResult, 'user._id')
+      if (userId) app.channel(getUserChannelName(userId.toString())).join(connection)
     }
   })
 

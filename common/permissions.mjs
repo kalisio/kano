@@ -15,6 +15,9 @@ export function defineUserAbilities (subject, can, cannot, app) {
   can('create', 'events')
   can(['find', 'get'], 'configurations')
   if (subject && subject._id) {
+    // Commands, eg used by AI agents, only target authenticated users
+    can('service', 'commands')
+    can(['find', 'get', 'create', 'patch'], 'commands')
     if (subject.catalog) {
       const catalog = subject.catalog
       const role = permissions.Roles[catalog.permissions]
@@ -38,7 +41,6 @@ export function defineUserAbilities (subject, can, cannot, app) {
       }
     }
     if (subject.projects) {
-      const projects = subject.projects
       subject.projects.forEach(project => {
         const role = permissions.Roles[project.permissions]
         if (role >= permissions.Roles.manager) {

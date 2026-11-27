@@ -49,6 +49,7 @@
     "@kalisio/common-core": "catalog:",
     "@kalisio/common-graphics": "catalog:",
     "@kalisio/feathers-automerge-server": "catalog:",
+    "@kalisio/feathers-commands": "catalog:",
     "@kalisio/feathers-distributed": "catalog:",
     "@kalisio/kdk": "catalog:",
     "@turf/turf": "^6.5.0",

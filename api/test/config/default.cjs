@@ -8,5 +8,7 @@ config.logs.DailyRotateFile.dirname = path.join(__dirname, '..', 'logs')
 config.db.url = config.db.url + '-test'
 if (config.db.secondaries) config.db.secondaries.data = config.db.secondaries.data + '-test'
 delete config.authentication.defaultUsers
+// Avoid waiting too long for unanswered commands
+config.commands = { timeout: 2000 }
 
 module.exports = config

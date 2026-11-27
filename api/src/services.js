@@ -1,6 +1,10 @@
 import kCore, { createDefaultUsers, createDefaultTags, createDefaultConfigurations, decorateDistributedService, permissions } from '@kalisio/kdk/core.api.js'
 import kMap, { createFeaturesService, createDefaultStyles } from '@kalisio/kdk/map.api.js'
 import makeDebug from 'debug'
+import { createCommandRegistry } from '@kalisio/feathers-commands'
+import { createCommandsService, publishCommandsService } from '@kalisio/feathers-commands/server'
+import { commands } from '../../common/commands.mjs'
+import commandsHooks from './services/commands/commands.hooks.js'
 import fs from 'fs-extra'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -82,4 +86,17 @@ export default async function () {
     events: ['event'],
     methods: ['create']
   })
+
+  // Commands service exposing the commands of Kano, eg as MCP tools through the Kalisio MCP hub.
+  // Commands targeting the client are sent to the connected clients of the user, which send back the outcome with patch.
+  // The service is distributed so that the hub discovers it, but not its events which only target the clients of users.
+  const commandsService = app.declareService('commands', createCommandsService(Object.assign({
+    registry: createCommandRegistry(commands)
+  }, app.get('commands'))), {
+    methods: ['find', 'get', 'create', 'patch'],
+    events: ['command'],
+    distributedEvents: []
+  })
+  commandsService.hooks(commandsHooks)
+  publishCommandsService(app, commandsService)
 }

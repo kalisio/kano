@@ -15,6 +15,9 @@ export default async function () {
     api.createService('projects')
     api.createService('features')
     api.createService('events', { methods: ['create'] })
+    // Commands service sending the commands targeting this client, e.g. from the MCP hub,
+    // the client can only send back the outcome of the commands it received
+    api.createService('commands', { methods: ['patch'], events: ['command'] })
     // Restore previous settings if any
     const settingsService = api.getService('settings')
     if (settingsService) settingsService.restoreSettings()

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress'
+import { withMermaid } from 'vitepress-plugin-mermaid'
 
-export default defineConfig({
+export default withMermaid(defineConfig({
   base: '/kano/',
   title: 'Kano',
   description: 'A powerful real-time Geovisualizer',
@@ -37,13 +38,13 @@ export default defineConfig({
   },
   vite: {
     optimizeDeps: {
-			include: ['keycloak-js', 'lodash'],
+			include: ['keycloak-js', 'lodash', 'dayjs', 'mermaid', 'cytoscape', 'cytoscape-cose-bilkent'],
 		},
 		ssr: {
 			noExternal: ['@kalisio/vitepress-theme']
 		}
   }
-})
+}))
 
 function getAboutSidebar () {
   return [

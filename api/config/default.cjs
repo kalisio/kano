@@ -145,6 +145,10 @@ module.exports = {
     },
     frameguard: false
   },
+  commands: {
+    // Delay to wait for a client to answer a command sent through the commands service (e.g. by the MCP hub)
+    timeout: process.env.COMMANDS_TIMEOUT ? parseInt(process.env.COMMANDS_TIMEOUT) : 30000
+  },
   distribution: { // Distribute data services only
     services: (service) => !service.path.includes('users') &&
                            !service.path.includes('authentication') &&

@@ -6,6 +6,9 @@ import postRobot from 'post-robot'
 import * as utils from '../utils'
 import appHooks from '../app.hooks'
 import services from '../services'
+import { listenClientCommands } from '@kalisio/feathers-commands/client'
+import { commands } from '../../common/commands.mjs'
+import { executeCommand } from '../commands'
 import { Router } from '../router'
 import { initializeApi, i18n, utils as kdkCoreUtils, directives as kdkCoreDirectives, Store, Layout, Time, Units, Events, Theme, TemplateContext, beforeGuard, authenticationGuard } from '@kalisio/kdk/core.client'
 import { Geolocation, setupApi, CanvasDrawContext } from '@kalisio/kdk/map.client'
@@ -136,6 +139,9 @@ export default async ({ app, router }) => {
   api.getService('events').on('event', async (event) => {
     utils.sendEmbedEvent(event.name, event.data)
   })
+  // Client commands listening (e.g. sent by the MCP hub), only the declared commands are executed
+  // and their outcome is sent back to the server which forwards it to the command sender
+  listenClientCommands(api.getService('commands'), { descriptors: commands, execute: executeCommand, logger })
   // Service events listening
   const serviceEvents = ['created', 'updated', 'patched', 'removed']
   serviceEvents.forEach(event => {

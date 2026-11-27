@@ -1,0 +1,85 @@
+import _ from 'lodash'
+import { executeRemoteCommand } from './utils'
+
+// Layer properties returned to command senders, internal ones (eg Leaflet objects) are skipped
+const LAYER_PROPERTIES = ['name', 'label', 'description', 'type', 'scope', 'category', 'tags', 'isDisabled']
+
+// Execute a method on an activity (map, globe or time), like the iframe API does
+function callActivity (activity, method, args = []) {
+  return executeRemoteCommand({ activity, command: method, args })
+}
+
+function executeLayerCommand (method) {
+  return async (input) => {
+    await callActivity(input.activity, method, [input.name])
+    return { name: input.name }
+  }
+}
+
+function executeRealtimeCommand (method) {
+  return async () => {
+    await callActivity('time', method)
+    return { realtime: Boolean(await callActivity('time', 'isRealtime')) }
+  }
+}
+
+// Executors of the commands declared in common/commands.mjs, indexed by command name, ie the activity method name.
+// Inputs are validated and defaults applied before execution.
+export const commandExecutors = {
+  switchActivity: async (input) => {
+    await executeRemoteCommand({ activity: input.activity, route: true })
+    return { activity: input.activity }
+  },
+  getLayers: async (input) => {
+    const layers = await callActivity(input.activity, 'getLayers', [input.filter || {}])
+    return _.map(layers, layer => _.pick(layer, LAYER_PROPERTIES))
+  },
+  isLayerVisible: async (input) => {
+    const isVisible = await callActivity(input.activity, 'isLayerVisible', [input.name])
+    return { name: input.name, visible: Boolean(isVisible) }
+  },
+  showLayer: executeLayerCommand('showLayer'),
+  hideLayer: executeLayerCommand('hideLayer'),
+  zoomToLayer: executeLayerCommand('zoomToLayer'),
+  removeLayer: executeLayerCommand('removeLayer'),
+  addGeoJsonLayer: async (input) => {
+    const layerSpecification = _.pick(input, ['name', 'description'])
+    await callActivity(input.activity, 'addGeoJsonLayer', [layerSpecification, input.geoJson, input.zoom])
+    return { name: input.name }
+  },
+  updateLayer: async (input) => {
+    await callActivity(input.activity, 'updateLayer', [input.name, input.geoJson, { replace: input.replace }])
+    return { name: input.name }
+  },
+  zoomToBBox: async (input) => {
+    await callActivity(input.activity, 'zoomToBBox', [input.bbox])
+    return { bbox: input.bbox }
+  },
+  center: async (input) => {
+    const args = [input.longitude, input.latitude]
+    const zoom = (input.activity === 'globe' ? input.altitude : input.zoomLevel)
+    if (!_.isNil(zoom)) args.push(zoom)
+    await callActivity(input.activity, 'center', args)
+    return _.pick(input, ['longitude', 'latitude'])
+  },
+  getCenter: (input) => callActivity(input.activity, 'getCenter'),
+  getBounds: (input) => callActivity(input.activity, 'getBounds'),
+  loadContext: async (input) => {
+    const context = await callActivity(input.activity, 'loadContext', [input.context])
+    return { name: _.get(context, 'name'), id: _.get(context, '_id') }
+  },
+  getCurrentTime: async () => ({ time: await callActivity('time', 'getCurrentTime') }),
+  setCurrentTime: async (input) => {
+    await callActivity('time', 'setCurrentTime', [input.time])
+    return { time: input.time }
+  },
+  isRealtime: async () => ({ realtime: Boolean(await callActivity('time', 'isRealtime')) }),
+  startRealtime: executeRealtimeCommand('startRealtime'),
+  stopRealtime: executeRealtimeCommand('stopRealtime')
+}
+
+export async function executeCommand (descriptor, input) {
+  const executor = commandExecutors[descriptor.name]
+  if (!executor) throw new Error(`Command ${descriptor.name} cannot be executed by this client`)
+  return executor(input)
+}

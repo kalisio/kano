@@ -2,6 +2,7 @@ import _ from 'lodash'
 import logger from 'loglevel'
 import postRobot from 'post-robot'
 import L from 'leaflet'
+import { Time } from '@kalisio/kdk/core.client'
 import { Router } from '../router'
 
 export function getItems (hook) {
@@ -58,48 +59,97 @@ function getEmbedProperty (route, data) {
   return result
 }
 
-// Setup post-robot event listenr to call component methods on this route from an external domain
-// If an event is received but the current route is not the same as the event name the new route is pushed first
-function setupEmbedApi (routeName, component) {
-  const listener = async (event) => {
-    const router = Router.get()
-    let route = getEmbedRoute(router.currentRoute.value)
-    const data = event.data
-    let result, component, interval
-    // If event received but the current route does not match the new route is pushed first
-    if (route.name !== routeName) {
-      // Take care that we might be on a sub-route so that a reset to the parent route is not relevent
-      // eg feature edition on the map (see https://github.com/kalisio/kano/issues/339)
-      const childRoute = _.find(_.get(router.currentRoute.value, 'matched', []), { name: routeName })
-      if (!childRoute) {
-        await new Promise((resolve, reject) => router.push({ name: routeName, query: Object.assign({}, route.query) }, resolve))
-        // Need to wait until route has really changed, component has been initialized, etc.
-        // FIXME: make this more reliable than relying on a timer
-        await new Promise((resolve, reject) => {
-          interval = setInterval(() => {
-            route = getEmbedRoute(router.currentRoute.value)
-            component = getEmbedComponent(route)
-            if (component) resolve()
-          }, 100)
-        })
-        clearInterval(interval)
-      } else {
-        // In this case, the component we target is actually the one of the parent route, not the child one
-        route = childRoute
-      }
-    }
-    // If no payload this was just a route change
-    if (data) {
-      result = (data.command ? await callEmbedMethod(route, data) : getEmbedProperty(route, data))
-    }
-    return result
+// Name of the routes exposing an embed API
+const embedRoutes = new Set()
+// Delay to wait for a route component to be ready after a route change
+const EMBED_ROUTE_TIMEOUT = 10000
+
+// Retrieve the route name matching an activity name, eg 'map' => 'map-activity'
+// This is for backward compatibility because at some point we have changed route naming
+// in order to make activities configurable (see https://github.com/kalisio/kano/issues/154)
+export function getEmbedRouteName (activity) {
+  if (embedRoutes.has(activity)) return activity
+  if (embedRoutes.has(`${activity}-activity`)) return `${activity}-activity`
+}
+
+async function waitForEmbedRoute (router, routeName) {
+  const startTime = Date.now()
+  let route = getEmbedRoute(router.currentRoute.value)
+  // Need to wait until route has really changed, component has been initialized, etc.
+  while (!route || (route.name !== routeName) || !getEmbedComponent(route)) {
+    if ((Date.now() - startTime) > EMBED_ROUTE_TIMEOUT) throw new Error(`Cannot activate route ${routeName}`)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    route = getEmbedRoute(router.currentRoute.value)
   }
+  return route
+}
+
+// Call component methods or retrieve component properties on a given route,
+// if the current route is not the target one the new route is pushed first.
+// Used by the iframe API (post-robot) as well as by remote commands (e.g. MCP bridge).
+export async function executeEmbedCommand (routeName, data) {
+  const router = Router.get()
+  let route = getEmbedRoute(router.currentRoute.value)
+  // If event received but the current route does not match the new route is pushed first
+  if (!route || (route.name !== routeName)) {
+    // Take care that we might be on a sub-route so that a reset to the parent route is not relevent
+    // eg feature edition on the map (see https://github.com/kalisio/kano/issues/339)
+    const childRoute = _.find(_.get(router.currentRoute.value, 'matched', []), { name: routeName })
+    if (!childRoute) {
+      await router.push({ name: routeName, query: Object.assign({}, _.get(route, 'query')) })
+      route = await waitForEmbedRoute(router, routeName)
+    } else {
+      // In this case, the component we target is actually the one of the parent route, not the child one
+      route = childRoute
+    }
+  }
+  // If no payload this was just a route change
+  if (!data) return
+  return (data.command ? callEmbedMethod(route, data) : getEmbedProperty(route, data))
+}
+
+// Setup post-robot event listener to call component methods on this route from an external domain
+function setupEmbedApi (routeName) {
+  embedRoutes.add(routeName)
+  const listener = async (event) => executeEmbedCommand(routeName, event.data)
   // Listen to an event named according to current route name
   postRobot.on(routeName, listener)
   // This is for backward compatibility because at some point we have changed route naming
   // in order to make activities configurable (see https://github.com/kalisio/kano/issues/154)
   // eg 'map' => 'map-activity'
   if (routeName.endsWith('-activity')) postRobot.on(routeName.replace('-activity', ''), listener)
+}
+
+// Methods of the time singleton that can be remotely called
+const TIME_COMMANDS = ['getCurrentTime', 'setCurrentTime', 'setNow', 'isRealtime', 'startRealtime', 'stopRealtime']
+
+// Execute a command received from a remote client (e.g. MCP bridge) through the commands service
+export async function executeRemoteCommand (command) {
+  const { activity, property } = command
+  const method = command.command
+  // Remote commands can only target public methods or properties directly owned by the component,
+  // not nested objects like the API or internal Vue properties
+  const target = method || property
+  if (target && (target.includes('.') || target.startsWith('$') || target.startsWith('_'))) {
+    throw new Error(`Cannot access ${target} remotely`)
+  }
+  if (activity === 'time') {
+    if (!TIME_COMMANDS.includes(method)) throw new Error(`Unknown time command ${method}`)
+    const args = (Array.isArray(command.args) ? command.args : [command.args])
+    return Time[method](...args)
+  }
+  const routeName = getEmbedRouteName(activity)
+  if (!routeName) throw new Error(`Unknown activity ${activity}`)
+  // Activate the target route first if required
+  await executeEmbedCommand(routeName)
+  if (method) {
+    // Check the method exists on the target component to avoid silently ignoring it
+    const route = _.find(_.get(Router.get().currentRoute.value, 'matched', []), { name: routeName })
+    const component = getEmbedComponent(route)
+    if (!component || (typeof component[method] !== 'function')) throw new Error(`Unknown ${activity} command ${method}`)
+    return executeEmbedCommand(routeName, { command: method, args: command.args })
+  }
+  if (property) return executeEmbedCommand(routeName, { property })
 }
 
 export function serializeLayerForEmbedEvent (layer) {

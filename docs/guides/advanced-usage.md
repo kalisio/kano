@@ -322,6 +322,54 @@ postRobot.on('catalog-loaded', (event) => {
 })
 ```
 
+## Controlling Kano from an AI agent
+
+**Kano** exposes commands allowing an AI agent (e.g. Claude) to remotely control the **Kano** client opened by a user in its browser: display layers, add GeoJSON data, move the view, change the current time, etc. The commands are declared in `common/commands.mjs` and exposed by the `commands` service of the **Kano** backend, based on [feathers-commands](https://github.com/kalisio/feathers-ekosystem/tree/master/packages/feathers-commands).
+
+The service is distributed so that the [Kalisio MCP hub](https://github.com/kalisio/service-ekosystem/tree/master/packages/service-mcp) discovers it and exposes the commands as [MCP](https://modelcontextprotocol.io) tools, e.g. `kano_showLayer` for the `showLayer` command, commands being named after the methods of the target activity (`map` or `globe`, given by the `activity` input). The hub forwards the access token of the user so that **Kano** authenticates and authorises each call with its own permissions.
+
+Commands target the client: the service validates the input, forwards the command to the connected clients of the authenticated user only, using [Feathers channels](https://feathersjs.com/api/channels.html), then waits for the result sent back by the client.
+
+```mermaid
+flowchart LR
+  hub["MCP hub<br/>kano_showLayer<br/>{ name, activity } + user token"]
+
+  subgraph api["Kano API · api/commands"]
+    direction TB
+    hooks["commands.hooks.js<br/>remote call: authenticate jwt,<br/>then KDK authorise (permissions.mjs)"]
+    validate["validate input<br/>schema + defaults (activity: map)"]
+    emit["emit command → users/#lt;id#gt;<br/>channels.js joins it on login,<br/>only that user's clients get it"]
+    wait["wait for patch<br/>COMMANDS_TIMEOUT, default 30 s"]
+    hooks --> validate --> emit --> wait
+  end
+
+  subgraph client["Kano client (browser)"]
+    direction TB
+    listen["boot/kdk.js<br/>listenClientCommands"]
+    executors["src/commands.js<br/>one executor per command"]
+    remote["executeRemoteCommand<br/>same path as the iframe API"]
+    activities["map · globe · time<br/>activity methods, eg showLayer"]
+    listen --> executors --> remote --> activities
+  end
+
+  shared[("common/commands.mjs<br/>descriptors named after activity methods,<br/>target client, optional activity input: map | globe")]
+
+  hub -- "create" --> hooks
+  wait -- "result or error" --> hub
+  emit -- "command event" --> listen
+  executors -- "patch(id, result | error)" --> wait
+  shared -. "imports" .-> api
+  shared -. "imports" .-> client
+```
+
+The hub only talks to the backend, the browser being reached through the socket channel of the user. Both sides import the same descriptors.
+
+The commands service can only be used by remote applications such as the MCP hub, through [feathers-distributed](https://github.com/kalisio/feathers-ekosystem/tree/master/packages/feathers-distributed): external clients cannot list or execute commands through the REST or websocket API (`405 Method Not Allowed`). The **Kano** client only uses it to send back the outcome of the commands it received.
+
+::: tip
+The delay to wait for a client to answer can be configured using the `COMMANDS_TIMEOUT` environment variable (defaults to 30 seconds).
+:::
+
 ## Developing in Kano
 
 **Kano** is powered by the [KDK](https://kalisio.github.io/kdk) and rely on its main abstractions. If you'd like to develop an application based on Kano or extend Kano we assume you are familiar with this technology. Indeed, **Kano** is based on the **KDK** and makes the best use of all the features offered by the provided [cartographic components and services](../reference/api.md).

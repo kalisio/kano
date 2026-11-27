@@ -102,6 +102,7 @@
     "@kalisio/common-core": "catalog:",
     "@kalisio/common-graphics": "catalog:",
     "@kalisio/feathers-automerge": "catalog:",
+    "@kalisio/feathers-commands": "catalog:",
     "@kalisio/feathers-s3": "catalog:",
     "@kalisio/feathers-webpush": "catalog:",
     "@kalisio/kdk": "catalog:",

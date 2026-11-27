@@ -54,6 +54,7 @@ catalog:
   '@kalisio/common-graphics': 1.0.1
   '@kalisio/feathers-automerge': 0.4.0
   '@kalisio/feathers-automerge-server': 0.4.0
+  '@kalisio/feathers-commands': 3.2.0
   '@kalisio/feathers-distributed': 3.1.0
   '@kalisio/feathers-import-export': 3.1.0
   '@kalisio/feathers-tasks': 3.1.0
