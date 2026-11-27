@@ -1,6 +1,7 @@
 import _ from 'lodash'
 import { iff } from 'feathers-hooks-common'
 import { hooks as coreHooks } from '@kalisio/kdk/core.api.js'
+import { rejectStatelessAuthenticationWithoutProject } from '../../hooks/index.js'
 
 export default {
   before: {
@@ -17,7 +18,7 @@ export default {
     all: [],
     find: [],
     get: [],
-    create: [iff(hook => process.env.API_GATEWAY_URL, async hook => {
+    create: [rejectStatelessAuthenticationWithoutProject, iff(hook => process.env.API_GATEWAY_URL, async hook => {
       if (process.env.API_GATEWAY_JWT) {
         hook.result.gatewayToken = process.env.API_GATEWAY_JWT
         return hook

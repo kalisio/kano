@@ -182,6 +182,9 @@ module.exports = {
   },
   // Global API limiter
   apiLimiter,
+  // Reject stateless tokens (ie not bound to a user) that do not target a project with the project claim,
+  // enabled by default unless explicitly disabled
+  allowStatelessProjectTokensOnly: process.env.ALLOW_STATELESS_PROJECT_TOKENS_ONLY !== 'false',
   authentication: {
     secret: process.env.APP_SECRET,
     appId: process.env.APP_ID,
