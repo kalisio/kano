@@ -191,16 +191,30 @@ export const rejectStatelessTokensWithoutProject = iff(isProvider('external'),
       iff(isStatelessToken,
         iff(isNot(hasProjectClaim), disallow())))))
 
+// Project tokens are read-only on the services they give access to
+const disallowWrites = iff(isNot(isReadOperation), disallow())
+
+// Restrict catalog to project layers, should be run after project layers have been resolved
+export const filterProjectCatalogAccess = iff(isCatalogService,
+  [disallowWrites, filterProjectCatalog])
+
+// Restrict shared features service to project layers, should be run after project layers have been resolved
+export const filterProjectFeaturesAccess = iff(isFeaturesService,
+  [disallowWrites, filterProjectFeatures])
+
+// Restrict layer services to project ones, should be run after project layers have been resolved
+export const filterProjectLayerServicesAccess = iff(isNot(some(isCatalogService, isFeaturesService)),
+  iff(isProjectLayerService, disallowWrites)
+    .else(iff(isLayerService, disallow())))
+
 // Restrict access to catalog and layer services according to project claim, should be run after authorisation
 export const filterProjectTokenAccess = iff(isProvider('external'),
   iff(isAppService,
     iff(isProjectToken, [
       resolveProjectLayers,
-      iff(some(isCatalogService, isFeaturesService, isProjectLayerService), [
-        iff(isNot(isReadOperation), disallow()),
-        iff(isCatalogService, filterProjectCatalog),
-        iff(isFeaturesService, filterProjectFeatures)
-      ]).else(iff(isLayerService, disallow()))
+      filterProjectCatalogAccess,
+      filterProjectFeaturesAccess,
+      filterProjectLayerServicesAccess
     ])))
 
 // Reject authentication with stateless tokens without any project claim if required, should be run after authentication create

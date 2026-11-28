@@ -115,7 +115,7 @@ describe('kano', () => {
     expect(user.catalog).beUndefined()
     // Should not list others users in case of requests with identified user
     const response = await client.service(app.get('apiPath') + '/users').find({ query: {} })
-    let users = response.data
+    const users = response.data
     expect(users.length).to.equal(1)
     user = users[0]
     expect(user._id).to.equal(userObject._id.toString())
