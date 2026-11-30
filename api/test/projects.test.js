@@ -33,7 +33,7 @@ describe('project tokens', () => {
   let server, expressServer, app, katalogServer, katalogApp
   let catalogService, projectsService, featuresService, userService
   let telerayLayer, osmLayer, projectLayer, homonymLayer, projectFeature, otherFeature, telerayProject, osmProject
-  let noProjectToken, telerayToken, osmToken, unknownProjectToken
+  let noProjectToken, emptyProjectsToken, telerayToken, osmToken, unknownProjectToken, multipleProjectsToken, partlyUnknownProjectsToken
   const sockets = []
 
   function createClient () {
@@ -136,13 +136,19 @@ describe('project tokens', () => {
     telerayToken = await authenticationService.createAccessToken({ appId: 'test-app', project: 'teleray-test' })
     osmToken = await authenticationService.createAccessToken({ appId: 'test-app', project: 'osm-test' })
     unknownProjectToken = await authenticationService.createAccessToken({ appId: 'test-app', project: 'unknown' })
+    // The claim can also target a list of projects
+    emptyProjectsToken = await authenticationService.createAccessToken({ appId: 'test-app', project: [] })
+    multipleProjectsToken = await authenticationService.createAccessToken({ appId: 'test-app', project: ['teleray-test', 'osm-test'] })
+    partlyUnknownProjectsToken = await authenticationService.createAccessToken({ appId: 'test-app', project: ['teleray-test', 'unknown'] })
   }).timeout(30000)
 
   it('rejects stateless tokens without project by default', async () => {
     expect(app.get('allowStatelessProjectTokensOnly')).to.equal(true)
-    const response = await restFind('catalog', noProjectToken)
-    expect(response.status).to.equal(405)
-    await expectError(createAuthenticatedClient(noProjectToken), ['NotAuthenticated'])
+    for (const token of [noProjectToken, emptyProjectsToken]) {
+      const response = await restFind('catalog', token)
+      expect(response.status).to.equal(405)
+      await expectError(createAuthenticatedClient(token), ['NotAuthenticated'])
+    }
   }).timeout(5000)
 
   it('accepts stateless tokens without project when not required', async () => {
@@ -230,6 +236,26 @@ describe('project tokens', () => {
     await expectError(osmCatalog.get(osmLayer._id.toString()), ['Forbidden'])
     await projectsService.patch(osmProject._id, { layers: osmProject.layers })
     expect((await osmCatalog.get(osmLayer._id.toString())).name).to.equal('Layers.OSM_BRIGHT')
+  }).timeout(5000)
+
+  it('project tokens can target multiple projects', async () => {
+    const client = await createAuthenticatedClient(multipleProjectsToken)
+    const catalog = clientService(client, 'catalog')
+    const layers = await catalog.find({ query: {} })
+    expect(_.map(layers.data, 'name').sort()).to.deep.equal(['Layers.OSM_BRIGHT', 'Layers.TELERAY', 'Project Layer'])
+    await expectError(catalog.get(homonymLayer._id.toString()), ['Forbidden'])
+    await clientService(client, telerayLayer.probeService).find({ query: {} })
+    const features = await clientService(client, 'features').find({ query: {} })
+    expect(_.map(getFeatures(features), feature => feature._id.toString()).sort())
+      .to.deep.equal([projectFeature._id.toString(), otherFeature._id.toString()].sort())
+    // Updating any of the projects is taken into account
+    await projectsService.patch(osmProject._id, { layers: [] })
+    await expectError(catalog.get(osmLayer._id.toString()), ['Forbidden'])
+    await projectsService.patch(osmProject._id, { layers: osmProject.layers })
+    expect((await catalog.get(osmLayer._id.toString())).name).to.equal('Layers.OSM_BRIGHT')
+    // As soon as one of the projects cannot be resolved the token gives access to nothing
+    const partlyUnknownClient = await createAuthenticatedClient(partlyUnknownProjectsToken)
+    await expectError(clientService(partlyUnknownClient, 'catalog').find({ query: {} }), ['Forbidden'])
   }).timeout(5000)
 
   it('project tokens cannot write catalog and layer services', async () => {

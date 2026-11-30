@@ -7,13 +7,13 @@ import { createObjectID } from '@kalisio/kdk/core.api.js'
 const { Forbidden, NotAuthenticated } = errors
 const debug = makeDebug('kano:hooks:projects')
 
-// Stateless tokens (ie not bound to a user) can be restricted to a single project
-// through this claim, which is the stable identifier of the project (not its database ID)
+// Stateless tokens (ie not bound to a user) can be restricted to one or more projects
+// through this claim, which is the stable identifier of a project (not its database ID) or a list of identifiers
 export const PROJECT_CLAIM = 'project'
 // Catalog items that are not layers but are required to display a project
 const PROJECT_CATALOG_TYPES = ['Category', 'Sublegend']
 
-// Project layers and services are cached per token when the project is first resolved
+// Project layers and services are cached per token when the projects are first resolved
 const projectLayersCache = new Map()
 const listenedApps = new WeakSet()
 
@@ -27,7 +27,7 @@ function listenToProjectChanges (app) {
       // Use the ID as the identifier might have been updated
       const projectId = _.get(project, '_id', '').toString()
       for (const [token, projectLayers] of projectLayersCache) {
-        if (projectLayers.projectId === projectId) projectLayersCache.delete(token)
+        if (projectLayers.projectIds.includes(projectId)) projectLayersCache.delete(token)
       }
     })
   }
@@ -37,6 +37,12 @@ function listenToProjectChanges (app) {
 export function getStatelessTokenPayload (authentication = {}) {
   if (authentication.user) return
   return _.get(authentication, 'authentication.payload')
+}
+
+// Return the list of project identifiers targeted by a token payload, the claim can be a single identifier or a list
+export function getProjectIdentifiers (payload) {
+  const identifiers = _.castArray(_.get(payload, PROJECT_CLAIM, []))
+  return _.uniq(identifiers.filter(identifier => _.isString(identifier) && !_.isEmpty(identifier)))
 }
 
 // Predicates
@@ -50,7 +56,7 @@ export function isStatelessToken (hook) {
 }
 
 export function hasProjectClaim (hook) {
-  return !_.isEmpty(_.get(getStatelessTokenPayload(hook.params), PROJECT_CLAIM))
+  return !_.isEmpty(getProjectIdentifiers(getStatelessTokenPayload(hook.params)))
 }
 
 export function isProjectToken (hook) {
@@ -85,23 +91,25 @@ export function isProjectLayerService (hook) {
   return _.get(hook, 'params.projectLayers.layerServices', new Set()).has(hook.service.name)
 }
 
-// Retrieve the layers and services a project gives access to
-export async function getProjectLayers (app, identifier) {
+// Retrieve the layers and services a list of projects gives access to
+export async function getProjectLayers (app, identifiers) {
   // Internal calls, no provider so that they are not subject to authorisation
   const projects = await app.getService('projects').find({
-    query: { identifier, $limit: 2 },
+    query: { identifier: { $in: identifiers } },
     paginate: false
   })
-  // As identifier is not enforced to be unique we fail closed if it is ambiguous
-  if (projects.length !== 1) {
-    debug(`Found ${projects.length} project(s) matching identifier ${identifier}`)
-    return null
+  // As identifier is not enforced to be unique we fail closed if any is ambiguous or cannot be found
+  for (const identifier of identifiers) {
+    const count = projects.filter(project => project.identifier === identifier).length
+    if (count !== 1) {
+      debug(`Found ${count} project(s) matching identifier ${identifier}`)
+      return null
+    }
   }
-  const project = projects[0]
   // Layers are referenced by ID or name depending on if they are user-defined or built-in
-  const layerRefs = project.layers || []
+  const layerRefs = _.flatMap(projects, project => project.layers || [])
   const ids = _.compact(layerRefs.map(layer => createObjectID(_.get(layer, '_id', '').toString())))
-  const names = _.compact(layerRefs.map(layer => _.get(layer, 'name')))
+  const names = _.uniq(_.compact(layerRefs.map(layer => _.get(layer, 'name'))))
   const layers = await app.getService('catalog').find({
     query: {
       $or: [{ _id: { $in: ids } }, { name: { $in: names } }],
@@ -110,13 +118,13 @@ export async function getProjectLayers (app, identifier) {
     paginate: false
   })
   const projectLayers = {
-    // Used to invalidate the cache when the project is updated
-    projectId: project._id.toString(),
+    // Used to invalidate the cache when a project is updated
+    projectIds: projects.map(project => project._id.toString()),
     // The catalog might be a remote service (eg katalog) returning IDs as strings so that we convert them back
     layerIds: _.compact(layers.map(layer => createObjectID(layer._id.toString()))),
     layerServices: new Set(_.compact(_.flatMap(layers, layer => [layer.service, layer.probeService])))
   }
-  debug(`Project ${identifier} gives access to ${projectLayers.layerIds.length} layer(s) and services`, [...projectLayers.layerServices])
+  debug(`Projects ${identifiers.join(', ')} give access to ${projectLayers.layerIds.length} layer(s) and services`, [...projectLayers.layerServices])
   return projectLayers
 }
 
@@ -150,9 +158,9 @@ export async function resolveProjectLayers (hook) {
   listenToProjectChanges(hook.app)
   let projectLayers = projectLayersCache.get(token)
   if (!projectLayers) {
-    const identifier = _.get(getStatelessTokenPayload(hook.params), PROJECT_CLAIM)
-    projectLayers = await getProjectLayers(hook.app, identifier)
-    if (!projectLayers) throw new Forbidden(`Project ${identifier} cannot be resolved`)
+    const identifiers = getProjectIdentifiers(getStatelessTokenPayload(hook.params))
+    projectLayers = await getProjectLayers(hook.app, identifiers)
+    if (!projectLayers) throw new Forbidden(`Projects ${identifiers.join(', ')} cannot be resolved`)
     projectLayersCache.set(token, projectLayers)
   }
   hook.params.projectLayers = projectLayers
@@ -222,5 +230,5 @@ export const rejectStatelessAuthenticationWithoutProject = iff(isProvider('exter
   iff(allowsStatelessProjectTokensOnly,
     iff(hook => {
       const payload = getStatelessTokenPayload(hook.result)
-      return !_.isNil(payload) && _.isEmpty(_.get(payload, PROJECT_CLAIM))
+      return !_.isNil(payload) && _.isEmpty(getProjectIdentifiers(payload))
     }, throwNotAuthenticated('A project is required for stateless tokens'))))
