@@ -77,6 +77,7 @@ export function serviceIs (...names) {
 
 export const isCatalogService = serviceIs('catalog')
 export const isFeaturesService = serviceIs('features')
+export const isProjectsService = serviceIs('projects')
 
 export async function isLayerService (hook) {
   // Internal call, no provider so that it is not subject to authorisation
@@ -177,6 +178,16 @@ export async function filterProjectCatalog (hook) {
   return hook
 }
 
+export async function filterProject (hook) {
+  const { projectIds } = hook.params.projectLayers
+  if (hook.method === 'find') {
+    addQueryCondition(hook, { _id: { $in: projectIds.map(id => createObjectID(id)) } })
+  } else {
+    await checkResult(hook, item => hasId(projectIds, item._id))
+  }
+  return hook
+}
+
 export async function filterProjectFeatures (hook) {
   const { layerIds } = hook.params.projectLayers
   if (hook.method === 'find') {
@@ -206,21 +217,26 @@ const disallowWrites = iff(isNot(isReadOperation), disallow())
 export const filterProjectCatalogAccess = iff(isCatalogService,
   [disallowWrites, filterProjectCatalog])
 
+// Restrict projects to the targeted ones, should be run after project layers have been resolved
+export const filterProjectAccess = iff(isProjectsService,
+  [disallowWrites, filterProject])
+
 // Restrict shared features service to project layers, should be run after project layers have been resolved
 export const filterProjectFeaturesAccess = iff(isFeaturesService,
   [disallowWrites, filterProjectFeatures])
 
 // Restrict layer services to project ones, should be run after project layers have been resolved
-export const filterProjectLayerServicesAccess = iff(isNot(some(isCatalogService, isFeaturesService)),
+export const filterProjectLayerServicesAccess = iff(isNot(some(isCatalogService, isFeaturesService, isProjectsService)),
   iff(isProjectLayerService, disallowWrites)
     .else(iff(isLayerService, disallow())))
 
-// Restrict access to catalog and layer services according to project claim, should be run after authorisation
+// Restrict access to projects, catalog and layer services according to project claim, should be run after authorisation
 export const filterProjectTokenAccess = iff(isProvider('external'),
   iff(isAppService,
     iff(isProjectToken, [
       resolveProjectLayers,
       filterProjectCatalogAccess,
+      filterProjectAccess,
       filterProjectFeaturesAccess,
       filterProjectLayerServicesAccess
     ])))

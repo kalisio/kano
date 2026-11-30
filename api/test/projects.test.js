@@ -273,10 +273,24 @@ describe('project tokens', () => {
     await expectError(clientService(client, 'features').find({ query: {} }), ['Forbidden'])
   }).timeout(5000)
 
-  it('project tokens keep default access to other services', async () => {
+  it('project tokens can only read targeted projects', async () => {
     const client = await createAuthenticatedClient(telerayToken)
-    const projects = await clientService(client, 'projects').find({ query: {} })
-    expect(projects.data.length).to.equal(2)
+    const projects = clientService(client, 'projects')
+    let response = await projects.find({ query: {} })
+    expect(_.map(response.data, 'identifier')).to.deep.equal(['teleray-test'])
+    // Also when explicitly targeting other projects
+    response = await projects.find({ query: { identifier: { $in: ['teleray-test', 'osm-test'] } } })
+    expect(_.map(response.data, 'identifier')).to.deep.equal(['teleray-test'])
+    expect((await projects.get(telerayProject._id.toString())).identifier).to.equal('teleray-test')
+    await expectError(projects.get(osmProject._id.toString()), ['Forbidden'])
+    await expectError(projects.patch(telerayProject._id.toString(), { name: 'Renamed' }), ['Forbidden', 'MethodNotAllowed'])
+    // Through REST as well
+    const restResponse = await restFind('projects', telerayToken)
+    expect(_.map((await restResponse.json()).data, 'identifier')).to.deep.equal(['teleray-test'])
+    // Tokens targeting multiple projects can read all of them
+    const multipleClient = await createAuthenticatedClient(multipleProjectsToken)
+    response = await clientService(multipleClient, 'projects').find({ query: {} })
+    expect(_.map(response.data, 'identifier').sort()).to.deep.equal(['osm-test', 'teleray-test'])
   }).timeout(5000)
 
   it('removes projects, layers and features', async () => {
