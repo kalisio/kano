@@ -10,6 +10,9 @@ const debug = makeDebug('kano:hooks:projects')
 // Stateless tokens (ie not bound to a user) can be restricted to one or more projects
 // through this claim, which is the stable identifier of a project (not its database ID) or a list of identifiers
 export const PROJECT_CLAIM = 'project'
+// Project tokens can also be granted read access to additional layers (ie not part of the projects) and related services
+// through this claim, which is a list of layer names or IDs
+export const LAYERS_CLAIM = 'layers'
 // Catalog items that are not layers but are required to display a project
 const PROJECT_CATALOG_TYPES = ['Category', 'Sublegend']
 
@@ -41,8 +44,18 @@ export function getStatelessTokenPayload (authentication = {}) {
 
 // Return the list of project identifiers targeted by a token payload, the claim can be a single identifier or a list
 export function getProjectIdentifiers (payload) {
-  const identifiers = _.castArray(_.get(payload, PROJECT_CLAIM, []))
-  return _.uniq(identifiers.filter(identifier => _.isString(identifier) && !_.isEmpty(identifier)))
+  return getClaimValues(payload, PROJECT_CLAIM)
+}
+
+// Return the list of additional layers granted by a token payload, the claim must be a list otherwise it is ignored
+export function getTokenLayers (payload) {
+  const layers = _.get(payload, LAYERS_CLAIM)
+  return Array.isArray(layers) ? getClaimValues(payload, LAYERS_CLAIM) : []
+}
+
+function getClaimValues (payload, claim) {
+  const values = _.castArray(_.get(payload, claim, []))
+  return _.uniq(values.filter(value => _.isString(value) && !_.isEmpty(value)))
 }
 
 // Predicates
@@ -92,8 +105,8 @@ export function isProjectLayerService (hook) {
   return _.get(hook, 'params.projectLayers.layerServices', new Set()).has(hook.service.name)
 }
 
-// Retrieve the layers and services a list of projects gives access to
-export async function getProjectLayers (app, identifiers) {
+// Retrieve the layers and services a list of projects gives access to, as well as a list of additional layers (names or IDs)
+export async function getProjectLayers (app, identifiers, additionalLayers = []) {
   // Internal calls, no provider so that they are not subject to authorisation
   const projects = await app.getService('projects').find({
     query: { identifier: { $in: identifiers } },
@@ -108,7 +121,10 @@ export async function getProjectLayers (app, identifiers) {
     }
   }
   // Layers are referenced by ID or name depending on if they are user-defined or built-in
+  // Additional layers might be referenced by name or ID, unknown ones are simply ignored
   const layerRefs = _.flatMap(projects, project => project.layers || [])
+    // Do not mix IDs with names as object IDs are converted in queries
+    .concat(additionalLayers.map(layer => createObjectID(layer) ? { _id: layer } : { name: layer }))
   const ids = _.compact(layerRefs.map(layer => createObjectID(_.get(layer, '_id', '').toString())))
   const names = _.uniq(_.compact(layerRefs.map(layer => _.get(layer, 'name'))))
   const layers = await app.getService('catalog').find({
@@ -125,7 +141,7 @@ export async function getProjectLayers (app, identifiers) {
     layerIds: _.compact(layers.map(layer => createObjectID(layer._id.toString()))),
     layerServices: new Set(_.compact(_.flatMap(layers, layer => [layer.service, layer.probeService])))
   }
-  debug(`Projects ${identifiers.join(', ')} give access to ${projectLayers.layerIds.length} layer(s) and services`, [...projectLayers.layerServices])
+  debug(`Projects ${identifiers.join(', ')} and additional layers ${additionalLayers.join(', ')} give access to ${projectLayers.layerIds.length} layer(s) and services`, [...projectLayers.layerServices])
   return projectLayers
 }
 
@@ -159,8 +175,9 @@ export async function resolveProjectLayers (hook) {
   listenToProjectChanges(hook.app)
   let projectLayers = projectLayersCache.get(token)
   if (!projectLayers) {
-    const identifiers = getProjectIdentifiers(getStatelessTokenPayload(hook.params))
-    projectLayers = await getProjectLayers(hook.app, identifiers)
+    const payload = getStatelessTokenPayload(hook.params)
+    const identifiers = getProjectIdentifiers(payload)
+    projectLayers = await getProjectLayers(hook.app, identifiers, getTokenLayers(payload))
     if (!projectLayers) throw new Forbidden(`Projects ${identifiers.join(', ')} cannot be resolved`)
     projectLayersCache.set(token, projectLayers)
   }

@@ -33,7 +33,7 @@ describe('project tokens', () => {
   let server, expressServer, app, katalogServer, katalogApp
   let catalogService, projectsService, featuresService, userService
   let telerayLayer, osmLayer, projectLayer, homonymLayer, projectFeature, otherFeature, telerayProject, osmProject
-  let noProjectToken, emptyProjectsToken, telerayToken, osmToken, unknownProjectToken, multipleProjectsToken, partlyUnknownProjectsToken
+  let noProjectToken, emptyProjectsToken, telerayToken, osmToken, unknownProjectToken, multipleProjectsToken, partlyUnknownProjectsToken, layersToken, invalidLayersToken
   const sockets = []
 
   function createClient () {
@@ -140,6 +140,12 @@ describe('project tokens', () => {
     emptyProjectsToken = await authenticationService.createAccessToken({ appId: 'test-app', project: [] })
     multipleProjectsToken = await authenticationService.createAccessToken({ appId: 'test-app', project: ['teleray-test', 'osm-test'] })
     partlyUnknownProjectsToken = await authenticationService.createAccessToken({ appId: 'test-app', project: ['teleray-test', 'unknown'] })
+    // Additional layers can be granted by name or ID, unknown ones are ignored
+    layersToken = await authenticationService.createAccessToken({
+      appId: 'test-app', project: 'osm-test', layers: [telerayLayer.name, projectLayer._id.toString(), 'Layers.UNKNOWN']
+    })
+    // Layers must be a list
+    invalidLayersToken = await authenticationService.createAccessToken({ appId: 'test-app', project: 'osm-test', layers: telerayLayer.name })
   }).timeout(30000)
 
   it('rejects stateless tokens without project by default', async () => {
@@ -256,6 +262,26 @@ describe('project tokens', () => {
     // As soon as one of the projects cannot be resolved the token gives access to nothing
     const partlyUnknownClient = await createAuthenticatedClient(partlyUnknownProjectsToken)
     await expectError(clientService(partlyUnknownClient, 'catalog').find({ query: {} }), ['Forbidden'])
+  }).timeout(5000)
+
+  it('project tokens can read additional layers', async () => {
+    const client = await createAuthenticatedClient(layersToken)
+    const layers = await clientService(client, 'catalog').find({ query: {} })
+    expect(_.map(layers.data, 'name').sort()).to.deep.equal(['Layers.OSM_BRIGHT', 'Layers.TELERAY', 'Project Layer'])
+    // Homonym of a layer granted by ID is not
+    await expectError(clientService(client, 'catalog').get(homonymLayer._id.toString()), ['Forbidden'])
+    await clientService(client, telerayLayer.service).find({ query: {} })
+    await clientService(client, telerayLayer.probeService).find({ query: {} })
+    await expectError(clientService(client, telerayLayer.probeService).create({}), ['Forbidden', 'MethodNotAllowed'])
+    const features = await clientService(client, 'features').find({ query: {} })
+    expect(_.map(getFeatures(features), feature => feature._id.toString()).sort())
+      .to.deep.equal([projectFeature._id.toString(), otherFeature._id.toString()].sort())
+    // It does not give access to other projects
+    const projects = await clientService(client, 'projects').find({ query: {} })
+    expect(_.map(projects.data, 'identifier')).to.deep.equal(['osm-test'])
+    // A claim which is not a list is ignored
+    const invalidClient = await createAuthenticatedClient(invalidLayersToken)
+    await expectError(clientService(invalidClient, telerayLayer.probeService).find({ query: {} }), ['MethodNotAllowed'])
   }).timeout(5000)
 
   it('project tokens cannot write catalog and layer services', async () => {
