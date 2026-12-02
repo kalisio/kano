@@ -52,7 +52,7 @@
     "@kalisio/feathers-commands": "catalog:",
     "@kalisio/feathers-distributed": "catalog:",
     "@kalisio/kdk": "catalog:",
-    "@turf/turf": "^6.5.0",
+    "@turf/turf": "catalog:",
     "feathers-hooks-common": "catalog:",
     "feathers-mongodb-fuzzy-search": "catalog:",
     "fs-extra": "catalog:",
@@ -63,11 +63,11 @@
   },
   "devDependencies": {
     "@feathersjs/client": "catalog:",
-    "c8": "^7.11.0",
-    "chai": "^4.3.4",
-    "chai-lint": "^0.1.1",
+    "c8": "catalog:",
+    "chai": "catalog:",
+    "chai-lint": "catalog:",
     "cross-env": "catalog:",
-    "mocha": "^9.1.1",
+    "mocha": "catalog:",
     "standard": "catalog:"
   },
   "engines": {
