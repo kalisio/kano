@@ -4,6 +4,7 @@ import { permissions as corePermissions, hooks as coreHooks } from '@kalisio/kdk
 import { permissions as mapPermissions } from '@kalisio/kdk/map.api.js'
 import * as permissions from '../../common/permissions.mjs'
 import authentication from '@feathersjs/authentication'
+import { rejectStatelessTokensWithoutProject, filterProjectTokenAccess } from './hooks/index.js'
 
 const { authenticate } = authentication.hooks
 
@@ -32,6 +33,8 @@ export default {
         // If not exception perform authentication
         return true
       }, authenticate('jwt')),
+      // Stateless tokens (ie not bound to a user) might be required to target a project
+      rejectStatelessTokensWithoutProject,
       // We skip processing DB IDs in some cases
       commonHooks.when(hook => {
         // First built-in Feathers services like authentication
@@ -39,7 +42,9 @@ export default {
         // If not exception process IDs
         return true
       }, coreHooks.processObjectIDs),
-      coreHooks.authorise],
+      coreHooks.authorise,
+      // Restrict tokens targeting projects to their layers, must run after authorisation as it rewrites the query
+      filterProjectTokenAccess],
     find: [coreHooks.marshallCollationQuery],
     get: [],
     create: [],
