@@ -9,7 +9,7 @@ import io from 'socket.io-client'
 import chai, { util, expect, assert } from 'chai'
 import chailint from 'chai-lint'
 import { createServer, runServer } from '../src/server.js'
-import { createServer as createKatalogServer } from '../../../service-ekosystem/packages/service-katalog/src/server.js'
+import { createKatalogServer } from './utils/katalog.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
