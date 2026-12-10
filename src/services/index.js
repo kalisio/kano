@@ -1,3 +1,4 @@
+import _ from 'lodash'
 import logger from 'loglevel'
 import kdkCore, { utils as kCoreUtils } from '@kalisio/kdk/core.client'
 import kdkMap from '@kalisio/kdk/map.client.map'
@@ -15,9 +16,14 @@ export default async function () {
     api.createService('projects')
     api.createService('features')
     api.createService('events', { methods: ['create'] })
+    // Events sent by the server must all be listed, including the standard ones, otherwise the client re-emits the standard ones
+    // itself, eg 'patched' after a patch, which the socket client forwards to the server with the hook context failing to be serialized
+    const standardServiceEvents = ['created', 'updated', 'patched', 'removed']
     // Commands service sending the commands targeting this client, e.g. from the MCP hub,
     // the client can only send back the outcome of the commands it received
-    api.createService('commands', { methods: ['patch'], events: ['command'] })
+    api.createService('commands', { methods: ['patch'], events: _.concat(standardServiceEvents, ['command']) })
+    // Browser windows of the user registered to execute commands, one of them being the target of the commands, ie the window driven by AI agents
+    api.createService('command-clients', { methods: ['find', 'get', 'create', 'patch'], events: _.concat(standardServiceEvents, ['target']) })
     // Restore previous settings if any
     const settingsService = api.getService('settings')
     if (settingsService) settingsService.restoreSettings()

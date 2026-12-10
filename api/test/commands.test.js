@@ -6,13 +6,14 @@ import io from 'socket.io-client'
 import chai, { util, expect } from 'chai'
 import chailint from 'chai-lint'
 import { permissions } from '@kalisio/kdk/core.api.js'
+import { createCommandClient } from '@kalisio/feathers-commands/client'
 import { createServer, runServer } from '../src/server.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 describe('kano:commands', () => {
   let server, expressServer, app, userService, userObject, otherUserObject,
-    userClient, otherUserClient, userAccessToken, otherUserAccessToken
+    userClient, otherUserClient, userAccessToken, otherUserAccessToken, userWindow
 
   function createClient () {
     const client = feathers()
@@ -27,6 +28,22 @@ describe('kano:commands', () => {
 
   function getCommandsClientService (client) {
     return client.service(app.get('apiPath') + '/commands', { methods: ['patch'], events: ['command'] })
+  }
+
+  function getCommandClientsClientService (client) {
+    return client.service(app.get('apiPath') + '/command-clients', { methods: ['find', 'get', 'create', 'patch'], events: ['target'] })
+  }
+
+  // Open a browser window of a user, ie a client registered to execute the commands of the user
+  async function openWindow (client) {
+    const window = createCommandClient(getCommandClientsClientService(client))
+    await window.register()
+    return window
+  }
+
+  async function login (client, email) {
+    const response = await client.authenticate({ strategy: 'local', email, password: 'Pass;word1' })
+    return response.accessToken
   }
 
   // Send a command like a remote app such as the MCP hub through feathers-distributed,
@@ -80,14 +97,29 @@ describe('kano:commands', () => {
       name: 'commands-other-user'
     }, { checkAuthorisation: true })
     userClient = createClient()
-    let response = await userClient.authenticate({ strategy: 'local', email: 'commands-user@test.org', password: 'Pass;word1' })
-    userAccessToken = response.accessToken
+    userAccessToken = await login(userClient, 'commands-user@test.org')
     otherUserClient = createClient()
-    response = await otherUserClient.authenticate({ strategy: 'local', email: 'commands-other-user@test.org', password: 'Pass;word1' })
-    otherUserAccessToken = response.accessToken
+    otherUserAccessToken = await login(otherUserClient, 'commands-other-user@test.org')
   })
   // Let enough time to process
     .timeout(10000)
+
+  it('registers the browser window of a user', async () => {
+    userWindow = await openWindow(userClient)
+    expect(userWindow.isTarget()).to.equal(true)
+    const windows = await getCommandClientsClientService(userClient).find({})
+    expect(windows).to.deep.equal([{ id: userWindow.getId(), userId: userObject._id.toString(), target: true }])
+    // Users only see their own windows
+    expect(await getCommandClientsClientService(otherUserClient).find({})).to.deep.equal([])
+    let error
+    try {
+      await getCommandClientsClientService(otherUserClient).patch(userWindow.getId(), { target: true })
+    } catch (patchError) {
+      error = patchError
+    }
+    expect(error).toExist()
+    expect(error.name).to.equal('NotFound')
+  })
 
   it('forwards a command to the user client and returns its result', async () => {
     const userCommandsService = getCommandsClientService(userClient)
@@ -161,12 +193,68 @@ describe('kano:commands', () => {
     expect(response.error.name).to.equal('NotFound')
   })
 
-  it('times out when no client answers', async () => {
+  it('fails immediately when no window of the user is open', async () => {
     const { error } = await sendCommand(otherUserAccessToken, { name: 'getLayers' })
+    expect(error.name).to.equal('Unavailable')
+  })
+
+  it('times out when the target window does not answer', async () => {
+    const { error } = await sendCommand(userAccessToken, { name: 'getLayers' })
     expect(error.name).to.equal('Timeout')
   })
   // Let enough time to process
     .timeout(5000)
+
+  it('sends commands to the target window only', async () => {
+    // The user opens another window, which becomes the target
+    const otherWindowClient = createClient()
+    await login(otherWindowClient, 'commands-user@test.org')
+    const otherWindow = await openWindow(otherWindowClient)
+    expect(otherWindow.isTarget()).to.equal(true)
+    // Let the target event reach the first window
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(userWindow.isTarget()).to.equal(false)
+    const receivedBy = []
+    // Returns the function to stop listening
+    const listenWindow = (client, name) => {
+      const commandsService = getCommandsClientService(client)
+      const listener = async (command) => {
+        receivedBy.push(name)
+        await commandsService.patch(command.id, { result: name })
+      }
+      commandsService.on('command', listener)
+      return () => commandsService.removeListener('command', listener)
+    }
+    const stopFirstWindow = listenWindow(userClient, 'first')
+    const stopOtherWindow = listenWindow(otherWindowClient, 'other')
+    let response = await sendCommand(userAccessToken, { name: 'getLayers' })
+    expect(response.result).to.equal('other')
+    // The user makes the first window the target again
+    await userWindow.makeTarget()
+    response = await sendCommand(userAccessToken, { name: 'getLayers' })
+    expect(response.result).to.equal('first')
+    // When the target window is closed the other one becomes the target
+    await otherWindow.makeTarget()
+    stopOtherWindow()
+    otherWindowClient.io.disconnect()
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(userWindow.isTarget()).to.equal(true)
+    response = await sendCommand(userAccessToken, { name: 'getLayers' })
+    expect(response.result).to.equal('first')
+    expect(receivedBy).to.deep.equal(['other', 'first', 'first'])
+    stopFirstWindow()
+  })
+  // Let enough time to process
+    .timeout(10000)
+
+  it('only registers browser windows through real-time connections', async () => {
+    const response = await fetch(app.get('domain') + app.get('apiPath') + '/command-clients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userAccessToken}` },
+      body: JSON.stringify({ id: 'rest-window' })
+    })
+    expect(response.status).to.equal(405)
+  })
 
   it('requires authentication', async () => {
     const { status } = await requestCommandsService('POST', 'invalid', { name: 'getLayers' })
@@ -195,6 +283,9 @@ describe('kano:commands', () => {
     expect(userAbilities.can('service', 'commands')).to.equal(true)
     expect(userAbilities.can('create', 'commands')).to.equal(true)
     expect(userAbilities.can('patch', 'commands')).to.equal(true)
+    expect(anonymousAbilities.can('service', 'command-clients')).to.equal(false)
+    expect(userAbilities.can('service', 'command-clients')).to.equal(true)
+    expect(userAbilities.can('create', 'command-clients')).to.equal(true)
   })
 
   it('lists the commands', async () => {

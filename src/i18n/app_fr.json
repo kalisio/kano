@@ -35,5 +35,11 @@
   "sideNav": {
     "MAP": "Vue 2D",
     "GLOBE": "Vue 3D"
+  },
+  "AgentAction": {
+    "TARGET": "Pilotée par les agents IA",
+    "MAKE_TARGET": "Confier aux agents IA",
+    "TARGET_SET": "Les agents IA pilotent maintenant cette fenêtre",
+    "COMMAND_EXECUTED": "Agent IA : {name}"
   }
 }

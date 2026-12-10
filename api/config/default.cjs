@@ -156,7 +156,9 @@ module.exports = {
                            !service.path.includes('authorisations') &&
                            !service.path.includes('features') &&
                            !service.path.includes('projects') &&
-                           !service.path.includes('geocoder'),
+                           !service.path.includes('geocoder') &&
+                           // Browser windows of users registered on this server to execute commands
+                           !service.path.includes('command-clients'),
     remoteServices: (service) => (service.key === 'weacast') || (service.key === 'crisis') || (service.key === 'katalog'),
     // Distribute at least modelName and pagination for KFS to know about features services
     remoteServiceOptions: () => ['modelName', 'paginate'],

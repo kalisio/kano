@@ -18,6 +18,9 @@ export function defineUserAbilities (subject, can, cannot, app) {
     // Commands, eg used by AI agents, only target authenticated users
     can('service', 'commands')
     can(['find', 'get', 'create', 'patch'], 'commands')
+    // Browser windows of the user registering to execute commands, the service only gives access to the windows of the user
+    can('service', 'command-clients')
+    can(['find', 'get', 'create', 'patch'], 'command-clients')
     if (subject.catalog) {
       const catalog = subject.catalog
       const role = permissions.Roles[catalog.permissions]

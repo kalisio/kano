@@ -328,7 +328,7 @@ postRobot.on('catalog-loaded', (event) => {
 
 The service is distributed so that the [Kalisio MCP hub](https://github.com/kalisio/service-ekosystem/tree/master/packages/service-mcp) discovers it and exposes the commands as [MCP](https://modelcontextprotocol.io) tools, e.g. `kano_showLayer` for the `showLayer` command, commands being named after the methods of the target activity (`map` or `globe`, given by the `activity` input). The hub forwards the access token of the user so that **Kano** authenticates and authorises each call with its own permissions.
 
-Commands target the client: the service validates the input, forwards the command to the connected clients of the authenticated user only, using [Feathers channels](https://feathersjs.com/api/channels.html), then waits for the result sent back by the client.
+Commands target the client: the service validates the input, forwards the command to the **target window** of the authenticated user only, using [Feathers channels](https://feathersjs.com/api/channels.html), then waits for the result sent back by this window.
 
 ```mermaid
 flowchart LR
@@ -338,7 +338,7 @@ flowchart LR
     direction TB
     hooks["commands.hooks.js<br/>find · get · create: remote apps only<br/>jwt + KDK authorise, logged-in users"]
     validate["validate input<br/>schema + defaults (activity: map)"]
-    emit["emit command → users/#lt;id#gt;<br/>channels.js joins it on login,<br/>only that user's clients get it"]
+    emit["emit command → clients/#lt;id#gt;<br/>target window of the user,<br/>see command-clients"]
     wait["wait for patch<br/>COMMANDS_TIMEOUT, default 30 s"]
     hooks --> validate --> emit --> wait
   end
@@ -362,7 +362,18 @@ flowchart LR
   shared -. "imports" .-> client
 ```
 
-The hub only talks to the backend, the browser being reached through the socket channel of the user. Both sides import the same descriptors.
+The hub only talks to the backend, the browser being reached through the socket channel of the target window. Both sides import the same descriptors.
+
+### Choosing the window driven by AI agents
+
+A user might open **Kano** in several browser windows or tabs while an AI agent drives a single one, the **target window**. Each window registers itself to the `command-clients` service of the backend when the user logs in, with an ID kept in the session storage so that a reloaded window keeps it:
+
+- the window opened last becomes the target, so that the AI agent drives the window the user just opened,
+- the **Hand over to AI agents** entry of the left pane makes the current window the target, it reads **Driven by AI agents** in the target window,
+- when the target window is closed, the window of the user used most recently becomes the target,
+- a command fails immediately when no window of the user is open.
+
+The AI agent configuration does not change when windows are opened or closed: the same access token is used, the backend keeps the target window of each user. As windows are kept in memory, the connections of a user must reach the same instance of the **Kano** backend. The `command-clients` service is not distributed and cannot be used through the REST API.
 
 The commands service can only be used by remote applications such as the MCP hub, through [feathers-distributed](https://github.com/kalisio/feathers-ekosystem/tree/master/packages/feathers-distributed): external clients cannot list or execute commands through the REST or websocket API (`405 Method Not Allowed`). The **Kano** client only uses it to send back the outcome of the commands it received.
 

@@ -8,7 +8,7 @@ import appHooks from '../app.hooks'
 import services from '../services'
 import { listenClientCommands } from '@kalisio/feathers-commands/client'
 import { commands } from '../../common/commands.mjs'
-import { executeCommand } from '../commands'
+import { executeCommand, setupCommandClient } from '../commands'
 import { Router } from '../router'
 import { initializeApi, i18n, utils as kdkCoreUtils, directives as kdkCoreDirectives, Store, Layout, Time, Units, Events, Theme, TemplateContext, beforeGuard, authenticationGuard } from '@kalisio/kdk/core.client'
 import { Geolocation, setupApi, CanvasDrawContext } from '@kalisio/kdk/map.client'
@@ -141,7 +141,17 @@ export default async ({ app, router }) => {
   })
   // Client commands listening (e.g. sent by the MCP hub), only the declared commands are executed
   // and their outcome is sent back to the server which forwards it to the command sender
-  listenClientCommands(api.getService('commands'), { descriptors: commands, execute: executeCommand, logger })
+  listenClientCommands(api.getService('commands'), {
+    descriptors: commands,
+    execute: (descriptor, input) => {
+      // Let the user know what AI agents do in this window
+      Notify.create({ type: 'info', icon: 'las la-robot', message: i18n.t('AgentAction.COMMAND_EXECUTED', { name: descriptor.name }), timeout: 2000 })
+      return executeCommand(descriptor, input)
+    },
+    logger
+  })
+  // Register this window so that commands target it once it is the target of the user, see AgentAction
+  setupCommandClient(api, { logger })
   // Service events listening
   const serviceEvents = ['created', 'updated', 'patched', 'removed']
   serviceEvents.forEach(event => {

@@ -37,6 +37,8 @@ const LEFT_PANE = {
     { component: 'account/KProfile', manageable: false, editable: false, avatar: false, class: 'bg-grey-2' },
     helpers.horizontalSeparator(),
     leftPane.settings(),
+    // Window driven by AI agents through the Kalisio MCP hub
+    { id: 'ai-agent', component: 'AgentAction', renderer: 'item' },
     leftPane.onlineHelp({ url: onlineHelp }),
     leftPane.contextualHelp(),
     leftPane.about(),

@@ -1,4 +1,7 @@
 import _ from 'lodash'
+import { reactive } from 'vue'
+import { createCommandClient } from '@kalisio/feathers-commands/client'
+import { SessionStorage } from '@kalisio/kdk/core.client'
 import { executeRemoteCommand } from './utils'
 
 // Layer properties returned to command senders, internal ones (eg Leaflet objects) are skipped
@@ -82,4 +85,30 @@ export async function executeCommand (descriptor, input) {
   const executor = commandExecutors[descriptor.name]
   if (!executor) throw new Error(`Command ${descriptor.name} cannot be executed by this client`)
   return executor(input)
+}
+
+// This browser window registered to execute the client commands of the user, see setupCommandClient()
+let commandClient = null
+// Reactive state of the window, target being true when the window is the one driven by AI agents
+export const commandClientState = reactive({ target: false })
+
+// Register this window to execute the client commands of the user whenever it is authenticated, eg on login or reconnection.
+// The window becomes the target of the commands, ie the window driven by AI agents, when opened, the user can then choose another one.
+// It keeps its ID when reloaded as it is stored in the session storage of the KDK, which prefixes keys with the application slug.
+export function setupCommandClient (api, options = {}) {
+  commandClient = createCommandClient(api.getService('command-clients'), {
+    storage: {
+      getItem: (key) => SessionStorage.get(key, null),
+      setItem: (key, value) => SessionStorage.set(key, value)
+    },
+    onTargetChanged: (isTarget) => { commandClientState.target = isTarget },
+    logger: options.logger
+  })
+  api.on('login', () => commandClient.register())
+  return commandClient
+}
+
+// Make this window the target of the commands of the user
+export async function makeCommandClientTarget () {
+  if (commandClient) await commandClient.makeTarget()
 }

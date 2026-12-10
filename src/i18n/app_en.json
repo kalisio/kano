@@ -35,5 +35,11 @@
   "sideNav": {
     "MAP": "2D View",
     "GLOBE": "3D View"
+  },
+  "AgentAction": {
+    "TARGET": "Driven by AI agents",
+    "MAKE_TARGET": "Hand over to AI agents",
+    "TARGET_SET": "AI agents now drive this window",
+    "COMMAND_EXECUTED": "AI agent: {name}"
   }
 }

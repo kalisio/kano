@@ -2,9 +2,10 @@ import kCore, { createDefaultUsers, createDefaultTags, createDefaultConfiguratio
 import kMap, { createFeaturesService, createDefaultStyles } from '@kalisio/kdk/map.api.js'
 import makeDebug from 'debug'
 import { createCommandRegistry } from '@kalisio/feathers-commands'
-import { createCommandsService, publishCommandsService } from '@kalisio/feathers-commands/server'
+import { createCommandsService, publishCommandsService, createCommandClientsService, publishCommandClientsService } from '@kalisio/feathers-commands/server'
 import { commands } from '../../common/commands.mjs'
 import commandsHooks from './services/commands/commands.hooks.js'
+import commandClientsHooks from './services/command-clients/command-clients.hooks.js'
 import fs from 'fs-extra'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -87,11 +88,21 @@ export default async function () {
     methods: ['create']
   })
 
+  // Browser windows of users registering to execute client commands, one of them per user being the target of its commands,
+  // ie the window driven by AI agents. It is not distributed as it manages the real-time connections of the server (see distribution config).
+  const commandClientsService = app.declareService('command-clients', createCommandClientsService(), {
+    methods: ['find', 'get', 'create', 'patch'],
+    events: ['target']
+  })
+  commandClientsService.hooks(commandClientsHooks)
+  publishCommandClientsService(app, commandClientsService)
+
   // Commands service exposing the commands of Kano, eg as MCP tools through the Kalisio MCP hub.
-  // Commands targeting the client are sent to the connected clients of the user, which send back the outcome with patch.
+  // Commands targeting the client are sent to the target window of the user, which sends back the outcome with patch.
   // The service is distributed so that the hub discovers it, but not its events which only target the clients of users.
   const commandsService = app.declareService('commands', createCommandsService(Object.assign({
-    registry: createCommandRegistry(commands)
+    registry: createCommandRegistry(commands),
+    clients: commandClientsService
   }, app.get('commands'))), {
     methods: ['find', 'get', 'create', 'patch'],
     events: ['command'],
