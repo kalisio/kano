@@ -57,7 +57,7 @@ export const commands = [
   defineLayerCommand('showLayer', 'Display a layer.'),
   defineLayerCommand('hideLayer', 'Hide a layer.'),
   defineLayerCommand('zoomToLayer', 'Zoom to the extent of a layer.'),
-  defineLayerCommand('removeLayer', 'Remove a layer, typically one previously added with addGeoJsonLayer.', 'destructive'),
+  defineLayerCommand('removeLayer', 'Remove a layer, typically one previously added with addLayer or addGeoJsonLayer.', 'destructive'),
   defineActivityCommand('addGeoJsonLayer', 'Add a new layer displaying GeoJSON data (a Feature or a FeatureCollection). ' +
     'Features can be styled using simplestyle-spec properties (e.g. "marker-color", "stroke", "fill").', 'write', {
     name: { type: 'string', minLength: 1, description: 'Name of the new layer, must be unique.' },
@@ -65,6 +65,30 @@ export const commands = [
     description: { type: 'string', description: 'Optional description of the layer.' },
     zoom: { type: 'boolean', default: true, description: 'Zoom to the layer once added.' }
   }, ['name', 'geoJson']),
+  defineActivityCommand('addLayer', 'Add a new layer of any type from its KDK layer definition, the one also used by the Kano iframe API, ' +
+    'e.g. a GeoJSON file, a features service, a PMTiles dataset, a Kazarr dataset or a WMS/WMTS/TMS service. ' +
+    'Use addGeoJsonLayer instead to display GeoJSON data given inline. Templates (lodash or JavaScript template syntax) are not allowed in the definition, use static values. The definition sets the Leaflet options of the 2D map ' +
+    'in the "leaflet" property and the Cesium options of the 3D globe in the "cesium" property, e.g.: ' +
+    'GeoJSON file { "name": "Sites", "leaflet": { "type": "geoJson", "source": "https://example.com/sites.geojson" } }, ' +
+    'features service { "name": "Fires", "service": "firms", "leaflet": { "type": "geoJson", "realtime": true, "tiled": true } }, ' +
+    'PMTiles { "name": "Roads", "leaflet": { "type": "pmtiles", "url": "https://example.com/roads.pmtiles", "dataLayer": "roads", "style": { "line": { "color": "red" } } } }, ' +
+    'Kazarr { "name": "Temperature", "variables": [{ "name": "temperature", "unit": "degC", "chromajs": { "colors": "RdBu", "domain": [-20, 40] } }], ' +
+    '"leaflet": { "type": "tiledMeshLayer", "opacity": 0.6, "kazarr": { "url": "https://kazarr.example.com", "dataset": "my-dataset", "variable": "temperature" } } }, ' +
+    'WMS { "name": "Clouds", "leaflet": { "type": "tileLayer.wms", "source": "https://example.com/wms", "layers": "clouds", "format": "image/png", "transparent": true } }.', 'write', {
+    layer: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 1, description: 'Name of the new layer, must be unique.' },
+        description: { type: 'string', description: 'Optional description of the layer.' },
+        type: { type: 'string', enum: ['BaseLayer', 'OverlayLayer'], default: 'OverlayLayer', description: 'Base layers are exclusive backgrounds, overlay layers are displayed on top of them.' },
+        leaflet: { type: 'object', description: 'Leaflet options of the layer on the 2D map, the "type" property giving the kind of layer.' },
+        cesium: { type: 'object', description: 'Cesium options of the layer on the 3D globe, the "type" property giving the kind of layer.' }
+      },
+      required: ['name'],
+      description: 'KDK layer definition.'
+    },
+    visible: { type: 'boolean', default: true, description: 'Display the layer once added.' }
+  }, ['layer']),
   defineActivityCommand('updateLayer', 'Update the GeoJSON data of a layer previously added with addGeoJsonLayer.', 'write', {
     name: layerNameProperty,
     geoJson: geoJsonProperty,

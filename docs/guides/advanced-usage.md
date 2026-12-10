@@ -324,7 +324,7 @@ postRobot.on('catalog-loaded', (event) => {
 
 ## Controlling Kano from an AI agent
 
-**Kano** exposes commands allowing an AI agent (e.g. Claude) to remotely control the **Kano** client opened by a user in its browser: display layers, add GeoJSON data, move the view, change the current time, etc. The commands are declared in `common/commands.mjs` and exposed by the `commands` service of the **Kano** backend, based on [feathers-commands](https://github.com/kalisio/feathers-ekosystem/tree/master/packages/feathers-commands).
+**Kano** exposes commands allowing an AI agent (e.g. Claude) to remotely control the **Kano** client opened by a user in its browser: display layers, add layers of any type or GeoJSON data, move the view, change the current time, etc. The commands are declared in `common/commands.mjs` and exposed by the `commands` service of the **Kano** backend, based on [feathers-commands](https://github.com/kalisio/feathers-ekosystem/tree/master/packages/feathers-commands).
 
 The service is distributed so that the [Kalisio MCP hub](https://github.com/kalisio/service-ekosystem/tree/master/packages/service-mcp) discovers it and exposes the commands as [MCP](https://modelcontextprotocol.io) tools, e.g. `kano_showLayer` for the `showLayer` command, commands being named after the methods of the target activity (`map` or `globe`, given by the `activity` input). The hub forwards the access token of the user so that **Kano** authenticates and authorises each call with its own permissions.
 
@@ -363,6 +363,28 @@ flowchart LR
 ```
 
 The hub only talks to the backend, the browser being reached through the socket channel of the target window. Both sides import the same descriptors.
+
+### Adding layers
+
+Two commands add a layer to the target activity, the layer being only kept in the target window like layers imported or connected by the user:
+
+- `addGeoJsonLayer` displays GeoJSON data given inline by the AI agent, eg features it computed,
+- `addLayer` creates a layer of any type from its [layer definition](https://kalisio.github.io/kdk/api/map/map-mixins.html), the one used by the `addLayer` method of the iframe API, eg a GeoJSON file given by its URL, a features service, a [PMTiles](https://kalisio.github.io/kdk/api/map/map-mixins.html#pmtiles-layer) dataset, a [kazarr](https://github.com/kalisio/kazarr) dataset or a WMS, WMTS or TMS service. The layer is displayed once added unless `visible` is `false`, and the command fails if a layer with the same name already exists.
+
+```json
+{
+  "layer": {
+    "name": "Roads",
+    "leaflet": { "type": "pmtiles", "url": "https://example.com/roads.pmtiles", "dataLayer": "roads", "style": { "line": { "color": "red" } } }
+  }
+}
+```
+
+The layer type defaults to `OverlayLayer` and its scope to `user`, so that the user can remove it. The description of the command gives the AI agent an example of definition for the most common types.
+
+::: warning
+Unlike the iframe API, `addLayer` rejects layer definitions containing [lodash templates](https://lodash.com/docs/#template), ie strings with `<%` (including `<%=` and `<%-`) or `${`, eg in styles, tooltips or popups. Templates are evaluated as code in the browser of the user, so that an AI agent fed with malicious content could otherwise use them to run code in the **Kano** session of the user. Layer definitions given by AI agents can only use static values.
+:::
 
 ### Choosing the window driven by AI agents
 

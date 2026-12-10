@@ -12,6 +12,24 @@ function callActivity (activity, method, args = []) {
   return executeRemoteCommand({ activity, command: method, args })
 }
 
+// Lodash template delimiters, all of them evaluating code: <% %>, <%= %>, <%- %> and ES ${ }
+const TEMPLATE_DELIMITERS = ['<%', '${']
+
+// Path of the first string containing a template in a value, eg 'layer.leaflet.style.line.color', null if none.
+// KDK evaluates the templates of layer definitions, eg in styles, tooltips or processors, as code in the browser,
+// so that layer definitions given by AI agents, which might have been fed with malicious content, must not contain any.
+function findTemplate (value, path = []) {
+  if (_.isString(value)) {
+    return _.some(TEMPLATE_DELIMITERS, delimiter => value.includes(delimiter)) ? _.join(path, '.') : null
+  }
+  if (!_.isObject(value)) return null
+  for (const [key, childValue] of Object.entries(value)) {
+    const templatePath = findTemplate(childValue, _.concat(path, key))
+    if (templatePath) return templatePath
+  }
+  return null
+}
+
 function executeLayerCommand (method) {
   return async (input) => {
     await callActivity(input.activity, method, [input.name])
@@ -49,6 +67,17 @@ export const commandExecutors = {
     const layerSpecification = _.pick(input, ['name', 'description'])
     await callActivity(input.activity, 'addGeoJsonLayer', [layerSpecification, input.geoJson, input.zoom])
     return { name: input.name }
+  },
+  addLayer: async (input) => {
+    // Same defaults as layers generated from GeoJSON data, eg so that the user can remove it
+    const templatePath = findTemplate(input.layer, ['layer'])
+    if (templatePath) throw new Error(`Layer definitions cannot contain templates (<% %> or \${ }), found one in ${templatePath}`)
+    const layer = _.defaults({}, input.layer, { type: 'OverlayLayer', scope: 'user' })
+    // The activity silently ignores a layer whose name is already used
+    if (await callActivity(input.activity, 'hasLayer', [layer.name])) throw new Error(`Layer ${layer.name} already exists`)
+    await callActivity(input.activity, 'addLayer', [layer])
+    if (input.visible) await callActivity(input.activity, 'showLayer', [layer.name])
+    return { name: layer.name }
   },
   updateLayer: async (input) => {
     await callActivity(input.activity, 'updateLayer', [input.name, input.geoJson, { replace: input.replace }])
