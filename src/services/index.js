@@ -23,7 +23,17 @@ export default async function () {
     // the client can only send back the outcome of the commands it received
     api.createService('commands', { methods: ['patch'], events: _.concat(standardServiceEvents, ['command']) })
     // Browser windows of the user registered to execute commands, one of them being the target of the commands, ie the window driven by AI agents
-    api.createService('command-clients', { methods: ['find', 'get', 'create', 'patch'], events: _.concat(standardServiceEvents, ['target']) })
+    // A window might register with the ID of another one, eg a duplicated tab having a copy of its session storage,
+    // the conflict is handled by registering again with a new ID so that it is only logged instead of being notified
+    const ignoreRegistrationConflict = (hook) => {
+      if (hook.error.name === 'Conflict') hook.error.ignore = true
+      return hook
+    }
+    api.createService('command-clients', {
+      methods: ['find', 'get', 'create', 'patch'],
+      events: _.concat(standardServiceEvents, ['target']),
+      hooks: { error: { create: [ignoreRegistrationConflict] } }
+    })
     // Restore previous settings if any
     const settingsService = api.getService('settings')
     if (settingsService) settingsService.restoreSettings()
