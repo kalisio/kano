@@ -2,6 +2,7 @@ import _ from 'lodash'
 import { reactive } from 'vue'
 import { createCommandClient } from '@kalisio/feathers-commands/client'
 import { SessionStorage } from '@kalisio/kdk/core.client'
+import { sanitizeFeature } from '@kalisio/kdk/map.common'
 import { executeRemoteCommand } from './utils'
 
 // Layer properties returned to command senders, internal ones (eg Leaflet objects) are skipped
@@ -28,6 +29,16 @@ function findTemplate (value, path = []) {
     if (templatePath) return templatePath
   }
   return null
+}
+
+// GeoJSON data given by AI agents is checked and sanitized: KDK merges the root properties of a FeatureCollection
+// into the layer definition, eg leaflet options, which must not contain templates as for addLayer,
+// while the tooltip and popup settings of features are sanitized as when stored by the API.
+function sanitizeGeoJson (geoJson) {
+  if (geoJson.type === 'Feature') return sanitizeFeature(geoJson)
+  const templatePath = findTemplate(_.omit(geoJson, ['features']), ['geoJson'])
+  if (templatePath) throw new Error(`GeoJSON data cannot contain templates (<% %> or \${ }) outside of features, found one in ${templatePath}`)
+  return _.assign({}, geoJson, { features: _.map(geoJson.features, feature => sanitizeFeature(feature)) })
 }
 
 function executeLayerCommand (method) {
@@ -65,13 +76,13 @@ export const commandExecutors = {
   removeLayer: executeLayerCommand('removeLayer'),
   addGeoJsonLayer: async (input) => {
     const layerSpecification = _.pick(input, ['name', 'description'])
-    await callActivity(input.activity, 'addGeoJsonLayer', [layerSpecification, input.geoJson, input.zoom])
+    await callActivity(input.activity, 'addGeoJsonLayer', [layerSpecification, sanitizeGeoJson(input.geoJson), input.zoom])
     return { name: input.name }
   },
   addLayer: async (input) => {
-    // Same defaults as layers generated from GeoJSON data, eg so that the user can remove it
     const templatePath = findTemplate(input.layer, ['layer'])
     if (templatePath) throw new Error(`Layer definitions cannot contain templates (<% %> or \${ }), found one in ${templatePath}`)
+    // Same defaults as layers generated from GeoJSON data, eg so that the user can remove it
     const layer = _.defaults({}, input.layer, { type: 'OverlayLayer', scope: 'user' })
     // The activity silently ignores a layer whose name is already used
     if (await callActivity(input.activity, 'hasLayer', [layer.name])) throw new Error(`Layer ${layer.name} already exists`)
@@ -80,7 +91,7 @@ export const commandExecutors = {
     return { name: layer.name }
   },
   updateLayer: async (input) => {
-    await callActivity(input.activity, 'updateLayer', [input.name, input.geoJson, { replace: input.replace }])
+    await callActivity(input.activity, 'updateLayer', [input.name, sanitizeGeoJson(input.geoJson), { replace: input.replace }])
     return { name: input.name }
   },
   zoomToBBox: async (input) => {

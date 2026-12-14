@@ -16,7 +16,8 @@ const layerNameProperty = {
 }
 const geoJsonProperty = {
   type: 'object',
-  description: 'GeoJSON Feature or FeatureCollection.'
+  description: 'GeoJSON Feature or FeatureCollection. Templates (lodash or JavaScript template syntax) are not allowed ' +
+    'outside of features, the HTML content of feature tooltips and popups is sanitized and their templates are ignored.'
 }
 
 function defineActivityCommand (name, description, effects = 'write', properties = {}, required = []) {
