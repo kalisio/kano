@@ -13,11 +13,6 @@ on:
         default: false
         required: false
         type: boolean
-      build_e2e_tests:
-        description: "Build end-to-end tests"
-        default: false
-        required: false
-        type: boolean
       build_app:
         description: "Build app"
         default: false
@@ -80,29 +75,6 @@ jobs:
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: bash ./scripts/run_tests.sh -n ${{ matrix.node }} -m ${{ matrix.mongo }}
-
-  build_e2e_tests:
-    name: Build e2e tests
-    if: ${{
-      github.event_name == 'workflow_dispatch' && inputs.build_e2e_tests ||
-      github.event_name == 'push' && contains(github.event.head_commit.message, 'e2e')
-      }}
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-      - name: Init runner
-        run: bash ./scripts/init_runner.sh ${{ github.job }}
-      - name: Setup workspace
-        env:
-          KALISIO_GITHUB_URL: ${{ secrets.KALISIO_GITHUB_URL }}
-        run: bash ./scripts/setup_workspace.sh -k kli
-      - name: Build e2e tests
-        env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-        run: bash ./scripts/build_e2e_tests.sh -p -r ${{ github.job }}
 
   build_app:
     name: Build app

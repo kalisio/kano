@@ -19,22 +19,12 @@ init_github_build_app() {
     install_reqs age sops nvm node24
 }
 
-init_github_build_e2e_tests() {
-    install_reqs age sops nvm node24
-}
-
 init_github_build_docs() {
     install_reqs age sops nvm node20
 }
 
 init_github_additional_tests() {
-    install_reqs age sops nvm node20 node22 mongo7 mongo8
-}
-
-### e2e tests runner (dedicated container, outside any CI system)
-
-init__run_e2e_tests() {
-    install_reqs yq
+    install_reqs age sops nvm node20 node22 node26 mongo7 mongo8
 }
 
 begin_group "Init $CI_ID for $JOB_ID"
